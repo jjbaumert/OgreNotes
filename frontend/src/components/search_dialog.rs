@@ -44,6 +44,14 @@ fn sanitize_snippet(html: &str) -> String {
     out
 }
 
+/// True when the input has no ranged selection (or reports none).
+fn selection_is_collapsed(input: &web_sys::HtmlInputElement) -> bool {
+    match (input.selection_start(), input.selection_end()) {
+        (Ok(Some(start)), Ok(Some(end))) => start == end,
+        _ => true,
+    }
+}
+
 fn doc_type_icon(doc_type: &str) -> &'static str {
     match doc_type {
         "spreadsheet" => "\u{1F4CA}",  // 📊
@@ -131,8 +139,14 @@ pub fn SearchDialog(
                     let _ = input.focus();
                     // Move caret to end so the user can keep typing
                     // their filter without backspacing through the `>`.
-                    let len = input.value().len() as u32;
-                    let _ = input.set_selection_range(len, len);
+                    // Leave a ranged selection alone: input that
+                    // arrived before this deferred task (a select-all
+                    // followed by typed or pasted text) must replace
+                    // the selection, not be appended after the `>`.
+                    if selection_is_collapsed(&input) {
+                        let len = input.value().encode_utf16().count() as u32;
+                        let _ = input.set_selection_range(len, len);
+                    }
                 }
             });
         } else {
