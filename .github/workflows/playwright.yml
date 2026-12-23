@@ -706,10 +706,8 @@ jobs:
 
       # Firefox-only: ConfirmDialog/dialog close panic class. The share
       # dialog guards the same `a11y::defer_close` click-close path the
-      # CommentPopup uses, so it covers the comment-popup fix too. The
-      # dedicated comment-popup scenario (driven via the spreadsheet
-      # cell-comment submenu + create_thread round-trip) is flaky on the CI
-      # runner — kept in doctor.js for manual runs, not gated here.
+      # CommentPopup uses. The dedicated comment-popup scenario runs
+      # further down.
       - name: Run share-dialog scenario (Firefox)
         id: share-dialog
         if: always() && (steps.trash-flow.outcome == 'success' || steps.trash-flow.outcome == 'failure')

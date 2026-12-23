@@ -3440,8 +3440,12 @@ async function scenarioCommentPopup(ctx, collector) {
     // Firefox the visible-state wait logged "resolved to visible" and
     // still never returned (2026-09-03 runs), while the popup was on
     // screen in the end-of-run screenshot. Visibility is asserted below.
+    // The 60s budget is for Firefox running the unoptimized dev WASM that
+    // CI serves: click-to-attached measured 12.7-15.4s on a fast dev box
+    // and longer on the CI runner, so the old 15s wait flaked (2026-11
+    // nightlies). The release build attaches in ~0.7s.
     const popup = page.locator(".comment-popup").first();
-    await popup.waitFor({ state: "attached", timeout: 15000 });
+    await popup.waitFor({ state: "attached", timeout: 60000 });
     if (!(await popup.isVisible())) {
       throw new Error("comment popup attached but not visible");
     }
