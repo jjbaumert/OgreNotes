@@ -135,7 +135,7 @@ aws iam simulate-principal-policy \
     --action-names "dynamodb:PutItem" "s3:GetObject" \
     --resource-arns \
         "arn:aws:dynamodb:${AWS_REGION}:<account>:table/${STACK_PREFIX}ogrenote" \
-        "arn:aws:s3:::${STACK_PREFIX}ogrenote/workspaces/test/docs/x/snapshots/1.bin" \
+        "arn:aws:s3:::${STACK_PREFIX}ogrenote/docs/x/snapshots/1.bin" \
   | jq '.EvaluationResults[] | {action: .EvalActionName, resource: .EvalResourceName, decision: .EvalDecision}'
 ```
 

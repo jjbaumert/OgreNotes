@@ -37,9 +37,9 @@ If the repo doesn't appear to be a GitHub remote, **stop** and tell the parent.
 
 | Test type | Workflow file | Job name | Key step(s) |
 |-----------|---------------|----------|-------------|
-| Unit | `ci.yml` | `unit` | `Workspace lib tests`, `Frontend lib tests` |
-| Integration | `ci.yml` | `integration` | `API integration tests` |
-| Playwright e2e | `playwright.yml` | `frontend-doctor` | `Run trash-flow scenario`, `Run spreadsheet-paste scenario`, `Run comment-live-sync scenario` |
+| Unit | `ci.yml` | `unit` | `Workspace lib tests`, `Workspace integration-target tests (non-api)`, `Frontend doctor result contracts`, `Internationalization source audit`, `Frontend lib tests` |
+| Integration | `ci.yml` | `integration` | `API integration tests`, `Storage integration tests`, `Document DOM scanner contracts` |
+| Playwright e2e | `playwright.yml` | `frontend-doctor` | Every test step after `Wait for server`; read the current list from the workflow file |
 
 Do **not** survey `wasm-tests.yml`, `claude-code-review.yml`, or `claude.yml` unless the user explicitly asks for one of them.
 
@@ -57,7 +57,7 @@ gh run list --repo "$REPO" --workflow playwright.yml --limit 20 \
   > /tmp/triage-playwright.json
 ```
 
-For each run on the default branch, drill into job-level results so you can separate the `unit` job from the `integration` job (they share `ci.yml`) and separate the three Playwright scenario steps:
+For each run on the default branch, drill into job-level results so you can separate the `unit` job from the `integration` job (they share `ci.yml`) and separate the Playwright scenario steps:
 
 ```bash
 # Per-run job breakdown (lightweight — no logs).
@@ -117,7 +117,7 @@ git log --oneline --since="14 days ago" --grep="closes #\|fixes #\|Fixes #\|Clos
 
 Cite the closing commit when you find one ("fixed by `<sha> closes #N`").
 
-**Label-set note.** This repo's label set is currently `security`, `sev-low`, `sev-medium` — no `bug`, `ci-failure`, `flaky-test`, or `regression`. Mention this once at the bottom of the report and suggest the user create a `ci-failure` label for future tracking. Do **not** create the label yourself.
+**Label-set note.** Check labels with `gh label list --repo "$REPO"`. If none covers CI failures or flaky tests, mention it once at the bottom of the report and suggest a `ci-failure` label. Do **not** create the label yourself.
 
 ## Output contract
 
@@ -131,9 +131,8 @@ Return a single structured markdown report. Be terse — every cell earns its sp
 |----------|----------------|---------------|-----------------|
 | ci.yml | unit | pass / fail | N pass / M fail |
 | ci.yml | integration | pass / fail | N pass / M fail |
-| playwright.yml | frontend-doctor (trash-flow) | pass / fail | N pass / M fail |
-| playwright.yml | frontend-doctor (spreadsheet-paste) | pass / fail | N pass / M fail |
-| playwright.yml | frontend-doctor (comment-live-sync) | pass / fail | N pass / M fail |
+| playwright.yml | frontend-doctor (overall) | pass / fail | N pass / M fail |
+| playwright.yml | frontend-doctor (one row per scenario that failed in the window) | pass / fail | N pass / M fail |
 
 ### Still-Pending Failures
 For each: workflow + job, run id + URL, head sha, failed step, one-line failure summary, related open issue (if any), suggested next step (usually: "delegate to ci-doctor for run <id>").
