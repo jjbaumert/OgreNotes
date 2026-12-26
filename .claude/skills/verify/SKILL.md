@@ -35,11 +35,12 @@ a warm cargo target.
   server serves a CSP that blocks the new bootstrap script and the
   WASM never mounts (every scenario then times out on first selector).
 - `cargo test`/`cargo check` for the frontend must run **inside
-  `frontend/`** (excluded from the workspace). Native-testable logic
-  must live in the lib (`src/lib.rs` modules) — `components/` is
-  binary-only and CI's `cargo test --lib` never sees tests there.
+  `frontend/`** (excluded from the workspace). `components/` is
+  binary-only, so `--lib` alone skips its tests. Match CI:
+  `cargo test --lib --bins --test collab_semantics --locked`.
 - Playwright's `page.waitForFunction`/string evals are blocked by the
-  app's CSP — poll `page.url()` or use locators instead.
+  app's CSP unless the context sets `bypassCSP: true`, as `doctor.js`
+  does. In ad-hoc probes, set it, poll `page.url()`, or use locators.
 - Known pre-existing flake: the first keystrokes typed into a
   just-mounted editor can be dropped/reordered under load (reproduced
   on main). Settle ~1s after `[data-editor-ready]` before typing.

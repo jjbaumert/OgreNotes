@@ -1,6 +1,6 @@
 ---
 name: test-planner
-description: Produces a high-level manual-test plan for an on-demand verification run. Given the user's free-form description of what they want to verify (a feature, a PR, a bug report, a worry), plus optional references (PR number, design doc, commit SHA), emits a compact structured plan — one entry per scenario, with category (R repro / A acceptance / B boundary / G regression / C cross-context / P permissions), precondition + action + observable, the specialist to run it, the risk it addresses, and a rough effort estimate. Does NOT execute tests; the plan is the only output. Use PROACTIVELY when the user says "let's verify X works", "test the Y flow", "check that the Z bug is fixed", "manual sweep before release", or names a risk area to exercise. Plan emission ends with an explicit "ready for review" prompt — the user approves at Gate 1 before specialists run.
+description: Produces a high-level manual-test plan for an on-demand verification run. Given the user's free-form description of what they want to verify (a feature, a PR, a bug report, a worry), plus optional references (PR number, design doc, commit SHA), emits a compact structured plan — one entry per scenario, with category (R repro / A acceptance / B boundary / G regression / C cross-context / P permissions / L latency), precondition + action + observable, the specialist to run it, the risk it addresses, and a rough effort estimate. Does NOT execute tests; the plan is the only output. Use PROACTIVELY when the user says "let's verify X works", "test the Y flow", "check that the Z bug is fixed", "manual sweep before release", or names a risk area to exercise. Plan emission ends with an explicit "ready for review" prompt — the user approves at Gate 1 before specialists run.
 tools: Bash, Read, Grep, Glob
 model: sonnet
 ---
@@ -14,7 +14,7 @@ follow it verbatim.
 
 The supporting documents you must read before emitting any plan:
 
-- `verification/test-taxonomy.md` — the six categories every plan
+- `verification/test-taxonomy.md` — the categories every plan
   entry belongs to. Pick the right category; split entries that want
   two categories into separate entries.
 - `verification/hints.md` *§What makes a plan good* — the rubric the

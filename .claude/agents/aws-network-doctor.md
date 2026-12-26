@@ -22,21 +22,21 @@ If the profile is missing, instruct the parent to run `./scripts/aws-test-create
 Working variables:
 
 ```bash
-export ALB_NAME="${STACK_PREFIX}ogrenote-alb"
-export TG_NAME="${STACK_PREFIX}ogrenote-tg"
-export ALB_SG_NAME="${STACK_PREFIX}alb-sg"
-export ECS_SG_NAME="${STACK_PREFIX}ecs-sg"
-export VPC_NAME="${STACK_PREFIX}ogrenote-vpc"
 export CLUSTER="${STACK_PREFIX}ogrenote"
 export SERVICE="${STACK_PREFIX}ogrenote-api"
-export TASK_FAMILY="${STACK_PREFIX}ogrenote-api"
 
-ALB_ARN=$(aws elbv2 describe-load-balancers --names "$ALB_NAME" \
-    --query 'LoadBalancers[0].LoadBalancerArn' --output text --region "$AWS_REGION" 2>/dev/null)
-ALB_DNS=$(aws elbv2 describe-load-balancers --names "$ALB_NAME" \
-    --query 'LoadBalancers[0].DNSName' --output text --region "$AWS_REGION" 2>/dev/null)
-TG_ARN=$(aws elbv2 describe-target-groups --names "$TG_NAME" \
-    --query 'TargetGroups[0].TargetGroupArn' --output text --region "$AWS_REGION" 2>/dev/null)
+# CDK auto-names the remaining resources, so read them from the live service.
+SVC=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --region "$AWS_REGION" --query 'services[0]' --output json)
+export TASK_FAMILY=$(aws ecs describe-task-definition --task-definition "$(jq -r .taskDefinition <<<"$SVC")" --region "$AWS_REGION" --query taskDefinition.family --output text)
+TG_ARN=$(jq -r '.loadBalancers[0].targetGroupArn // empty' <<<"$SVC")
+TG=$(aws elbv2 describe-target-groups --target-group-arns "$TG_ARN" --region "$AWS_REGION" --query 'TargetGroups[0]' --output json)
+ALB_ARN=$(jq -r '.LoadBalancerArns[0] // empty' <<<"$TG")
+ALB=$(aws elbv2 describe-load-balancers --load-balancer-arns "$ALB_ARN" --region "$AWS_REGION" --query 'LoadBalancers[0]' --output json)
+ALB_DNS=$(jq -r '.DNSName // empty' <<<"$ALB")
+sg_name() { aws ec2 describe-security-groups --group-ids "$1" --region "$AWS_REGION" --query 'SecurityGroups[0].GroupName' --output text; }
+export ALB_SG_NAME=$(sg_name "$(jq -r '.SecurityGroups[0]' <<<"$ALB")")
+export ECS_SG_NAME=$(sg_name "$(jq -r '.networkConfiguration.awsvpcConfiguration.securityGroups[0]' <<<"$SVC")")
+export VPC_NAME=$(aws ec2 describe-vpcs --vpc-ids "$(jq -r .VpcId <<<"$TG")" --region "$AWS_REGION" --query "Vpcs[0].Tags[?Key=='Name'].Value | [0]" --output text)
 ```
 
 If any of `ALB_ARN` / `ALB_DNS` / `TG_ARN` is empty, the stack isn't fully deployed — delegate to `aws-deploy-doctor`.
@@ -135,8 +135,8 @@ aws ec2 describe-security-groups --filters "Name=group-name,Values=$ALB_SG_NAME,
 ```
 
 Healthy:
-- `${STACK_PREFIX}alb-sg` ingress: TCP 80 from 0.0.0.0/0; TCP 443 from 0.0.0.0/0 (if HTTPS).
-- `${STACK_PREFIX}ecs-sg` ingress: TCP 3000 from the ALB SG only.
+- `$ALB_SG_NAME` ingress: TCP 80 from 0.0.0.0/0; TCP 443 from 0.0.0.0/0 (if HTTPS).
+- `$ECS_SG_NAME` ingress: TCP 3000 from the ALB SG only.
 
 Broken: ECS SG ingress lists 0.0.0.0/0 instead of the ALB SG → bucket open by accident; ECS SG missing 3000 ingress entirely → ALB can't reach container; ALB SG missing 443 → HTTPS requests refused at network layer.
 

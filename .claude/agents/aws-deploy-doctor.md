@@ -28,16 +28,34 @@ Then export working variables:
 ```bash
 export TABLE="${STACK_PREFIX}ogrenote"
 export BUCKET="${STACK_PREFIX}ogrenote"
-export LOG_GROUP="/ecs/${STACK_PREFIX}ogrenote"
 export CLUSTER="${STACK_PREFIX}ogrenote"
 export SERVICE="${STACK_PREFIX}ogrenote-api"
-export TASK_FAMILY="${STACK_PREFIX}ogrenote-api"
-export VPC_NAME="${STACK_PREFIX}ogrenote-vpc"
-export ALB_NAME="${STACK_PREFIX}ogrenote-alb"
-export TG_NAME="${STACK_PREFIX}ogrenote-tg"
-export ECR_REPO="${STACK_PREFIX}ogrenote"
-export EXEC_ROLE="${STACK_PREFIX}ogrenote-exec"
-export TASK_ROLE="${STACK_PREFIX}ogrenote-task"
+
+# CDK auto-names the remaining resources, so read them from the live service.
+SVC=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --region "$AWS_REGION" --query 'services[0]' --output json)
+if [ "$(jq -r '.status // empty' <<<"$SVC")" = "ACTIVE" ]; then
+    TD=$(aws ecs describe-task-definition --task-definition "$(jq -r .taskDefinition <<<"$SVC")" --region "$AWS_REGION" --query taskDefinition --output json)
+    TG=$(aws elbv2 describe-target-groups --target-group-arns "$(jq -r '.loadBalancers[0].targetGroupArn' <<<"$SVC")" --region "$AWS_REGION" --query 'TargetGroups[0]' --output json)
+    export TASK_FAMILY=$(jq -r .family <<<"$TD")
+    export LOG_GROUP=$(jq -r '.containerDefinitions[0].logConfiguration.options["awslogs-group"]' <<<"$TD")
+    export EXEC_ROLE=$(jq -r '.executionRoleArn | split("/") | last' <<<"$TD")
+    export TASK_ROLE=$(jq -r '.taskRoleArn | split("/") | last' <<<"$TD")
+    export ECR_REPO=$(jq -r '.containerDefinitions[0].image | split("/")[1:] | join("/") | split("@")[0] | split(":")[0]' <<<"$TD")
+    export TG_NAME=$(jq -r .TargetGroupName <<<"$TG")
+    export ALB_NAME=$(aws elbv2 describe-load-balancers --load-balancer-arns "$(jq -r '.LoadBalancerArns[0]' <<<"$TG")" --region "$AWS_REGION" --query 'LoadBalancers[0].LoadBalancerName' --output text)
+    export VPC_NAME=$(aws ec2 describe-vpcs --vpc-ids "$(jq -r .VpcId <<<"$TG")" --region "$AWS_REGION" --query "Vpcs[0].Tags[?Key=='Name'].Value | [0]" --output text)
+else
+    echo "NO ACTIVE SERVICE: $SERVICE - derived names are unset"
+fi
+```
+
+If there is no active service, don't probe with the unset names or report those resources as missing. Read what CloudFormation created and where it failed instead (the stack is `OgreNotes-<env>`, e.g. `OgreNotes-test`):
+
+```bash
+aws cloudformation describe-stack-events --stack-name OgreNotes-test --region "$AWS_REGION" \
+  | jq '[.StackEvents[] | select(.ResourceStatus | test("FAILED|ROLLBACK")) | {at: .Timestamp, id: .LogicalResourceId, type: .ResourceType, status: .ResourceStatus, reason: .ResourceStatusReason}] | .[:20]'
+aws cloudformation list-stack-resources --stack-name OgreNotes-test --region "$AWS_REGION" \
+  | jq '.StackResourceSummaries[] | {type: .ResourceType, name: .PhysicalResourceId, status: .ResourceStatus}'
 ```
 
 ## Phase → resource map (mirrors scripts/aws-test-deploy.sh)

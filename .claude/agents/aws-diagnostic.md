@@ -14,11 +14,13 @@ set -a && source $REPO_ROOT/scripts/aws-test-config.env && set +a
 export AWS_PROFILE="${STACK_PREFIX}ogrenote-diag"
 export TABLE="${STACK_PREFIX}ogrenote"
 export BUCKET="${STACK_PREFIX}ogrenote"
-export LOG_GROUP="/ecs/${STACK_PREFIX}ogrenote"
+export LOG_GROUP="/ecs/${STACK_PREFIX}ogrenote-api"   # worker logs: ...ogrenote-worker
 export CLUSTER="${STACK_PREFIX}ogrenote"
 export SERVICE="${STACK_PREFIX}ogrenote-api"
 export ECR_REPO="${STACK_PREFIX}ogrenote"
-export TASK_FAMILY="${STACK_PREFIX}ogrenote-api"
+# CDK auto-names the task family, so read it from the live service.
+TASK_DEF=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --region "$AWS_REGION" --query 'services[0].taskDefinition' --output text)
+export TASK_FAMILY=$(aws ecs describe-task-definition --task-definition "$TASK_DEF" --region "$AWS_REGION" --query taskDefinition.family --output text)
 
 # Confirm the read-only profile is configured and that we're assuming it.
 IDENT=$(aws sts get-caller-identity --output json 2>&1)
@@ -53,8 +55,8 @@ GSIs:
 - `GSI5-docid-updated`  — PK `doc_id_gsi`,   SK `updated_at`
 
 S3 layout under `${BUCKET}`:
-- `workspaces/<ws_id>/docs/<doc_id>/snapshots/<version>.bin` — serialized yrs Y.Doc
-- `workspaces/<ws_id>/docs/<doc_id>/exports/<timestamp>.<fmt>` — exports
+- `docs/<doc_id>/snapshots/<version>.bin` — serialized yrs Y.Doc
+- `blobs/<doc_id>/<blob_id>/<filename>` - uploaded images and files
 
 ## Recipe library — copy and adapt
 
@@ -121,7 +123,7 @@ aws dynamodb query --table-name "$TABLE" \
 
 ```bash
 aws s3api list-objects-v2 --bucket "$BUCKET" \
-    --prefix "workspaces/WS_ID/docs/DOC_ID/snapshots/" \
+    --prefix "docs/DOC_ID/snapshots/" \
     --region "$AWS_REGION" \
   | jq '.Contents // [] | sort_by(.LastModified) | last'
 ```
@@ -130,7 +132,7 @@ aws s3api list-objects-v2 --bucket "$BUCKET" \
 
 ```bash
 aws s3api get-object --bucket "$BUCKET" \
-    --key "workspaces/WS_ID/docs/DOC_ID/snapshots/VERSION.bin" \
+    --key "docs/DOC_ID/snapshots/VERSION.bin" \
     /tmp/ogrenote-snapshot.bin --region "$AWS_REGION" | jq
 file /tmp/ogrenote-snapshot.bin
 wc -c /tmp/ogrenote-snapshot.bin
@@ -223,9 +225,9 @@ DOMAIN_NAME="${DOMAIN_NAME:-}"
 if [ -n "$DOMAIN_NAME" ]; then
     HOST="https://${DOMAIN_NAME}"
 else
-    ALB_DNS=$(aws elbv2 describe-load-balancers --names "${STACK_PREFIX}ogrenote-alb" \
-        --query 'LoadBalancers[0].DNSName' --output text --region "$AWS_REGION")
-    HOST="http://${ALB_DNS}"
+    # This profile can't call elbv2, so read the origin from the task definition.
+    HOST=$(aws ecs describe-task-definition --task-definition "$TASK_DEF" --region "$AWS_REGION" \
+        --query 'taskDefinition.containerDefinitions[0].environment[?name==`FRONTEND_ORIGIN`].value | [0]' --output text)
 fi
 echo "Probing: $HOST"
 

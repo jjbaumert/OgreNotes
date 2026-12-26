@@ -2,7 +2,8 @@
 
 OgreNotes is a clean-room collaborative document/spreadsheet/chat
 platform written in Rust. The repository is a Cargo workspace of
-nine backend crates plus a separate Leptos/WASM frontend.
+backend crates (listed in the root `Cargo.toml`) plus a separate
+Leptos/WASM frontend.
 
 ## Where the canonical specs live
 
@@ -21,11 +22,11 @@ nine backend crates plus a separate Leptos/WASM frontend.
   `framework/config.toml`. Consult when reviewing or writing Rust
   source code.
 - **`verification/`** — the **runtime-behavior verification**
-  framework. `test-taxonomy.md` defines the six manual-test
+  framework. `test-taxonomy.md` defines the manual-test
   categories (R repro / A acceptance / B boundary / G regression /
-  C cross-context / P permissions). `hints.md` covers plan / finding /
-  ticket quality. `supervisor-review.md` is the two-approval-gate
-  policy (plan, tickets). Per-project knobs in
+  C cross-context / P permissions / L latency). `hints.md` covers
+  plan / finding / ticket quality. `supervisor-review.md` is the
+  two-approval-gate policy (plan, tickets). Per-project knobs in
   `verification/config.toml`. Consult when verifying that the running
   system actually behaves as intended.
 - **`runbook/`** — operational reproduction recipes for production
@@ -34,8 +35,13 @@ nine backend crates plus a separate Leptos/WASM frontend.
 ## Sub-agent routing
 
 The `.claude/agents/` directory holds task-specific sub-agents.
-Reach for them via the `Task` tool when their description matches.
-Never duplicate work an agent is already doing.
+Each one re-establishes context and reports back, so delegate only
+when that pays: the user asks for the agent, a verification plan
+assigns it, or the work is large and independent of what you are
+doing. Do work that takes a handful of tool calls yourself, and prefer
+one agent over several. Brief it fully the first time, and don't redo
+its work. The list below says which agent fits which job. The approval
+gates below still apply.
 
 - **`rust-author-reviewer`** — review new or in-progress Rust code
   for layering, idioms, and trust boundaries. Use when a diff lands
@@ -110,12 +116,6 @@ Never duplicate work an agent is already doing.
 
 ## Project memory at a glance
 
-- Phase 5 (polish — mobile, embeds, integrations, themes, command
-  palette, accessibility, i18n, performance budgets, all-format
-  import/export) is the active milestone as of 2026-05-17. Phases
-  1–4 are closed; Phase 4 (enterprise: admin console, MFA, SAML,
-  SCIM, audit logging, trash worker, S3 backup exports, rate-limit
-  coverage) closed at commit `f4f63d5`.
 - The project uses raw `String` for all identifiers
   (`identifier_strategy = "string-grandfathered"` in
   `framework/config.toml`); do not generate newtype-on-existing-IDs

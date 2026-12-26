@@ -37,16 +37,19 @@ cd $REPO_ROOT/scripts/frontend-doctor
 
 2. **`DEV_MODE=true` on the current task definition.** Without it, `/api/v1/auth/dev-login` returns 404 and the scenario cannot authenticate.
    ```bash
+   TASK_DEF=$(aws ecs describe-services --cluster "${STACK_PREFIX}ogrenote" \
+       --services "${STACK_PREFIX}ogrenote-api" --region "$AWS_REGION" \
+       --query 'services[0].taskDefinition' --output text)
    CURRENT_DEV_MODE=$(aws ecs describe-task-definition \
-       --task-definition "${STACK_PREFIX}ogrenote-api" \
+       --task-definition "$TASK_DEF" --region "$AWS_REGION" \
        --query 'taskDefinition.containerDefinitions[0].environment[?name==`DEV_MODE`].value' \
        --output text)
    if [ "$CURRENT_DEV_MODE" != "true" ]; then
        echo "DEV_MODE is '$CURRENT_DEV_MODE' on the active task definition."
        echo "frontend-doctor requires DEV_MODE=true to use /auth/dev-login."
        echo "Either:"
-       echo "  (a) Set DEV_MODE=true in scripts/aws-test-config.env and run"
-       echo "      ./scripts/aws-redeploy.sh (then flip back after)."
+       echo "  (a) Have the user set devMode in infra/config.ts and redeploy with"
+       echo "      CDK (see infra/README.md), then flip it back after."
        echo "  (b) Run against a local docker-compose dev server instead."
        exit 1
    fi
@@ -57,14 +60,18 @@ cd $REPO_ROOT/scripts/frontend-doctor
 
 ## Running a scenario
 
-Two scenario families ship today:
+Pick the scenario closest to the reported symptom. List them with `grep -oE 'scenario === "[^"]+"' doctor.js | sort -u`. Only `collab-sync` needs `--doc-id`; the others create their own documents.
 
-- `collab-sync` — two-tab cross-user editing assertions (the original scenario).
+- `collab-sync` — two-tab cross-user editing assertions.
 - `security/*` — security-flavored probes invoked when the parent passes `--security <probe>` (or `--scenario security:<probe>`). See § Security probes below.
 
 ```bash
 BASE_URL="${DOMAIN_NAME:+https://$DOMAIN_NAME}"
-BASE_URL="${BASE_URL:-http://$(aws elbv2 describe-load-balancers --names ${STACK_PREFIX}ogrenote-alb --region $AWS_REGION --query 'LoadBalancers[0].DNSName' --output text)}"
+if [ -z "$BASE_URL" ]; then
+    TG_ARN=$(aws ecs describe-services --cluster "${STACK_PREFIX}ogrenote" --services "${STACK_PREFIX}ogrenote-api" --region "$AWS_REGION" --query 'services[0].loadBalancers[0].targetGroupArn' --output text)
+    ALB_ARN=$(aws elbv2 describe-target-groups --target-group-arns "$TG_ARN" --region "$AWS_REGION" --query 'TargetGroups[0].LoadBalancerArns[0]' --output text)
+    BASE_URL="http://$(aws elbv2 describe-load-balancers --load-balancer-arns "$ALB_ARN" --region "$AWS_REGION" --query 'LoadBalancers[0].DNSName' --output text)"
+fi
 
 OUT=/tmp/frontend-doctor-$(date +%s)
 # doc-id must be a document the dev-login test users are allowed to edit.
@@ -111,7 +118,7 @@ Every response in the report has a `requestId` (the `x-request-id` header set by
 
 ```bash
 AWS_PROFILE="${STACK_PREFIX}ogrenote-diag" \
-  aws logs tail "/ecs/${STACK_PREFIX}ogrenote" --since 10m \
+  aws logs tail "/ecs/${STACK_PREFIX}ogrenote-api" --since 10m \
   --region "$AWS_REGION" \
   --filter-pattern "\"$REQUEST_ID\"" | tail -40
 ```
@@ -127,7 +134,7 @@ For WebSocket sessions, match server-side `ws_client_connected` / `ws_client_dis
 | `/ws-token` 200 but no `ws[]` entries | WebSocket upgrade attempted but failed before frames — check `tabA.responses` for a 4xx on `/ws?token=...`. |
 | `ws[].frames` has only `out` entries, no `in` | Server isn't broadcasting. Check server `ws_client_connected` log for this doc_id; verify `messages_in` counter grows on disconnect. |
 | `ws[].frames` has `in` entries but `syncObservedInB=false` | Protocol decode bug — frames arrive but the frontend doesn't apply them to the doc. Client-side regression. |
-| `syncObservedInB=true` but `remoteCursorObservedInB=false` | **Today's bug class** — text syncs but awareness frames lose a field somewhere on the round trip. Run the awareness golden-fixture tests (`cargo test -p ogrenotes-collab awareness::tests::fixture_`) and their frontend mirrors; one of them will point at the dropped field. |
+| `syncObservedInB=true` but `remoteCursorObservedInB=false` | Awareness field loss: text syncs but awareness frames lose a field somewhere on the round trip. Run the awareness golden-fixture tests (`cargo test -p ogrenotes-collab awareness::tests::fixture_`) and their frontend mirrors; one of them will point at the dropped field. |
 | `editorError` set | Frontend doesn't render an editor. Check `tabA.errors` for Rust/WASM panics. |
 | `assertError` set | DOM evaluation failed — usually means the page crashed mid-scenario. |
 
@@ -172,7 +179,7 @@ Add new probes by editing `scripts/frontend-doctor/doctor.js`'s scenario dispatc
 
 - The harness authenticates with `/auth/dev-login`, which only works when `DEV_MODE=true`. If you detect `DEV_MODE=false` you **must** stop; you do not flip it, the parent agent or user does.
 - You do not write to AWS. The scenario logs in as users created on the fly, which leaves `USER#` rows in DynamoDB — that is expected for any dev-login flow and not something you should try to clean up.
-- Do not invent new scenarios on the fly. If the user's symptom doesn't match `collab-sync`, report that and suggest adding a new scripted scenario to `scripts/frontend-doctor/doctor.js`.
+- Do not invent new scenarios on the fly. If the user's symptom doesn't match any existing scenario, report that and suggest adding a new scripted scenario to `scripts/frontend-doctor/doctor.js`.
 
 ## Output contract
 

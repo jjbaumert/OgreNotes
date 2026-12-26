@@ -1,6 +1,6 @@
 ---
 name: ci-doctor
-description: Pulls the most recent failed GitHub Actions runs (ci.yml unit + integration, playwright.yml frontend doctor scenarios, security-review, etc.), decodes the failed step's logs, maps failures to the test file + the production code under test, and returns a diagnosis with a proposed fix in **production code** — or an evidence-backed argument that the test itself needs to change. Use PROACTIVELY when the user mentions "CI failed", "the build is red", "playwright failed", "github actions", or pastes a stack trace whose origin isn't obvious. Read-only — never edits a test file; can recommend test changes with rationale and leaves the actual edit to the parent agent or human.
+description: Pulls the most recent failed GitHub Actions runs (ci.yml unit + integration, playwright.yml frontend doctor scenarios, etc.), decodes the failed step's logs, maps failures to the test file + the production code under test, and returns a diagnosis with a proposed fix in **production code** — or an evidence-backed argument that the test itself needs to change. Use PROACTIVELY when the user mentions "CI failed", "the build is red", "playwright failed", "github actions", or pastes a stack trace whose origin isn't obvious. Read-only — never edits a test file; can recommend test changes with rationale and leaves the actual edit to the parent agent or human.
 tools: Bash, Read, Grep, Glob
 model: sonnet
 ---
@@ -120,10 +120,10 @@ Steps:
 1. `grep -n "FRONTEND_DOCTOR_REPORT" /tmp/ci-doctor-$RUN_ID.log` — find the JSON payload at the end of the failed scenario.
 2. Pretty-print it:
    ```bash
-   grep "FRONTEND_DOCTOR_REPORT" /tmp/ci-doctor-$RUN_ID.log | sed 's/^FRONTEND_DOCTOR_REPORT //' | jq '.tabA | {requests: (.requests | map(.url)), errors, console}'
+   grep "FRONTEND_DOCTOR_REPORT" /tmp/ci-doctor-$RUN_ID.log | sed 's/^FRONTEND_DOCTOR_REPORT //' | jq '.tabA | {responses: (.responses | map({status, url})), errors, console}'
    ```
 3. Diagnose by signal pattern:
-   - **Zero `/api/v1/...` requests + zero console errors** → DocumentPage is short-circuiting, almost always an auth seed mismatch. The frontend reads `localStorage["ogrenotes_auth"]` as a JSON blob (see `frontend/src/api/client.rs::load_from_storage`); confirm `scripts/frontend-doctor/doctor.js::seedAuth` writes that exact key. If it diverges, recommend updating the doctor (which is harness, not test) to match. Note that the doctor lives under `scripts/frontend-doctor/` — that's a test harness, **do not edit it yourself**; recommend the change.
+   - **`/auth/refresh` returns 401, or no document requests follow it** → likely an auth seed mismatch. The frontend hydrates its in-memory token from the HttpOnly `ogrenotes_refresh` cookie (`frontend/src/api/client.rs::try_hydrate_from_cookie`) and ignores `localStorage`. Confirm `scripts/frontend-doctor/doctor.js::seedAuth` forwards the dev-login `Set-Cookie` headers, and that two tabs don't share one login (each refresh rotates the cookie). If it doesn't, recommend a harness change; don't edit it yourself.
    - **Console errors with `panicked at` from WASM** → a Rust panic during page load. Map the panic back to the frontend source.
    - **Many `/api/v1/...` requests but the awaited selector never appears** → the data loaded but a render path is broken. Recommend the parent agent run `frontend-doctor` against a live stack to reproduce, or read the relevant Leptos component.
 
@@ -135,10 +135,6 @@ Steps:
 1. `ls crates/api/tests/test_*.rs | sort | head -3` — confirm which test runs first alphabetically.
 2. `grep -A3 "Wait for services" .github/workflows/ci.yml .github/workflows/playwright.yml` — confirm the workflow only TCP-probes the port, not the actual service API.
 3. Recommend a workflow change (production-side, not test-side): replace the `nc -z` probe with a real readiness call against DynamoDB Local / MinIO / Redis (e.g. `aws dynamodb list-tables --endpoint-url http://127.0.0.1:8000`). The workflow YAML is under `.github/workflows/`, not `tests/` — safe to recommend an actual edit.
-
-### Security-review or other one-off workflows
-
-For workflows like `security-review.yml`: the failure is usually the agent's report exit code, not a build failure. Fetch the full log, summarize the agent's findings, and report back without proposing source edits unless the report cites a specific file.
 
 ## Mapping back to source
 
